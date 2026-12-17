@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Robot Arm Car Assembly</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#f3f4f6; --panel:#fff; --ink:#1c1f24; --muted:#5a616d; --line:#d8dce2;
+          --go:#1f7a3d; --warn:#a15c00; --stop:#b3261e; --accent:#1f5fbf; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--ink);
+    font:14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+  header { display:flex; align-items:baseline; gap:14px; padding:8px 16px; background:var(--panel);
+    border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; margin:0; }
+  header .goal { color:var(--muted); font-size:14px; }
+  main { display:grid; grid-template-columns:minmax(0,1fr) 430px; gap:12px; padding:12px 16px; }
+  .views { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-content:start; }
+  figure { margin:0; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px; }
+  figcaption { font-weight:700; font-size:13px; letter-spacing:.03em; margin:0 0 4px 2px; }
+  /* Two rows of 4:3 views must fit the window height: no scrolling, all buttons and views on one screen. */
+  figure img { display:block; aspect-ratio:4/3; width:auto; margin:0 auto; border-radius:4px; background:#c9cdd3;
+    height:min(calc((100vh - 150px) / 2), calc((100vw - 520px) / 2 * 0.75)); }
+  .side { display:flex; flex-direction:column; gap:10px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 6px; }
+  .status-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .pill { font-weight:800; font-size:14px; padding:3px 11px; border-radius:999px; color:#fff; background:var(--go); }
+  .pill.MOVING, .pill.FINISHING { background:var(--warn); } .pill.FINISHED { background:#59606b; }
+  .readout { font:13px/1.5 Menlo, Consolas, monospace; margin-top:4px; }
+  table.moves { width:100%; border-collapse:separate; border-spacing:5px 4px; }
+  table.moves th { text-align:left; font-size:13px; font-weight:700; width:96px; }
+  button { font:inherit; font-weight:700; font-size:14px; padding:7px 4px; width:100%; border-radius:6px;
+    border:1px solid #b7bec8; background:#fff; color:var(--ink); cursor:pointer; }
+  button:hover:not(:disabled) { background:#eef3fb; border-color:var(--accent); }
+  button:active:not(:disabled) { background:#dfe9f8; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .row { display:grid; gap:6px; }
+  .r2 { grid-template-columns:1fr 1fr; } .r3 { grid-template-columns:repeat(3,1fr); }
+  #open { background:#e9f4ff; } #close { background:#fff3e0; }
+  #stop { background:var(--stop); color:#fff; border-color:var(--stop); }
+  #done { background:var(--go); color:#fff; border-color:var(--go); }
+  #done.confirm { background:#0d4d24; outline:3px solid #f2b705; }
+  ul.check { list-style:none; margin:0; padding:0; columns:2; font-size:13px; }
+  ul.check li::before { content:"☐ "; } ul.check li.ok::before { content:"☑ "; color:var(--go); }
+  ul.check li.ok { color:var(--go); font-weight:700; }
+  ol.log { margin:0; padding:0; list-style:none; font-size:13px; max-height:150px; overflow:auto; }
+  ol.log li { padding:2px 0; border-bottom:1px dashed var(--line); }
+  ol.log li:first-child { font-weight:700; } ol.log li.bad { color:var(--stop); }
+  #toast { min-height:18px; font-weight:700; color:var(--stop); font-size:13px; }
+  .hint { font-size:12px; color:var(--muted); }
+  .over-banner { display:none; background:#59606b; color:#fff; padding:8px 12px; border-radius:8px; font-weight:700; }
+  body.over .over-banner { display:block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Robot Arm Car Assembly</h1>
+  <div class="goal" id="goal">loading…</div>
+</header>
+<main>
+  <section class="views" id="views"></section>
+  <section class="side">
+    <div class="over-banner">Episode finished. The operator will reset it.</div>
+    <div class="card">
+      <div class="status-row">
+        <span class="pill" id="status">IDLE</span>
+        <span id="current"></span>
+      </div>
+      <div class="readout" id="readout"></div>
+      <div id="toast"></div>
+    </div>
+    <div class="card">
+      <h2>Move gripper (forward = away from the robot, left = the robot's left)</h2>
+      <table class="moves" id="moves"></table>
+      <h2 style="margin-top:6px">Rotate gripper</h2>
+      <div class="row r3" style="margin-bottom:5px">
+        <button data-a="rotate_left" data-n="5">↶ 5°</button>
+        <button data-a="rotate_left" data-n="15">↶ 15°</button>
+        <button data-a="rotate_left" data-n="90">↶ 90°</button>
+      </div>
+      <div class="row r3" style="margin-bottom:8px">
+        <button data-a="rotate_right" data-n="5">↷ 5°</button>
+        <button data-a="rotate_right" data-n="15">↷ 15°</button>
+        <button data-a="rotate_right" data-n="90">↷ 90°</button>
+      </div>
+      <div class="row r2" style="margin-bottom:6px">
+        <button id="open">OPEN gripper</button>
+        <button id="close">CLOSE gripper</button>
+      </div>
+      <div class="row r2">
+        <button id="stop">■ STOP</button>
+        <button id="done">✓ DONE</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Assembly checklist</h2>
+      <ul class="check" id="check"></ul>
+    </div>
+    <div class="card">
+      <h2>Log (newest first)</h2>
+      <ol class="log" id="log"><li>No moves yet.</li></ol>
+    </div>
+    <div class="hint">↶ rotates the gripper counter-clockwise seen from above. Keys: W/S forward/back,
+      A/D left/right, R/F up/down (10 mm; hold Shift for 40 mm), Q/E rotate 15°, O open, C close, Space STOP.</div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const MOVES = [["Forward", "forward"], ["Back", "back"], ["Left", "left"], ["Right", "right"], ["Up", "up"], ["Down", "down"]];
+$("moves").innerHTML = MOVES.map(([label, a]) =>
+  `<tr><th>${label}</th>` + [2, 10, 40].map(n => `<td><button data-a="${a}" data-n="${n}">${n} mm</button></td>`).join("") + "</tr>").join("");
+
+let state = {}, viewsBuilt = "";
+function buildViews(views) {
+  const key = views.map(v => v.id + ":" + v.title).join(",");
+  if (key === viewsBuilt) return;
+  viewsBuilt = key; $("views").innerHTML = "";
+  for (const v of views) {
+    const fig = document.createElement("figure");
+    fig.innerHTML = `<figcaption>${v.title}</figcaption>`;
+    const img = document.createElement("img"); img.alt = v.title;
+    const load = () => { img.src = `/frame/${v.id}.jpg?t=${Date.now()}`; };
+    img.onload = () => setTimeout(load, 60); img.onerror = () => setTimeout(load, 1000);
+    load(); fig.appendChild(img); $("views").appendChild(fig);
+  }
+}
+function render(s) {
+  state = s;
+  $("goal").textContent = s.goal || "";
+  $("status").textContent = s.status; $("status").className = "pill " + s.status;
+  let cur = s.current ? "Doing: " + s.current : "";
+  if (s.queued) cur += ` (+${s.queued} queued)`;
+  if (s.result) cur = "Result: " + s.result;
+  $("current").textContent = cur;
+  const g = s.gripper || {};
+  $("readout").textContent = g.pos_mm ?
+    `Gripper x=${g.pos_mm[0]} y=${g.pos_mm[1]} z=${g.pos_mm[2]} mm  rot=${g.yaw_deg}°\n` +
+    `Fingers: ${g.state} (${g.width_mm} mm apart)` : "";
+  $("readout").style.whiteSpace = "pre";
+  $("check").innerHTML = (s.checklist || []).map(c => `<li class="${c.done ? "ok" : ""}">${c.label}</li>`).join("");
+  const log = $("log"); log.innerHTML = "";
+  for (const line of (s.history && s.history.length ? s.history : ["No moves yet."])) {
+    const li = document.createElement("li"); li.textContent = line;
+    if (/BLOCKED|OUT OF REACH|cannot/i.test(line)) li.className = "bad";
+    log.appendChild(li);
+  }
+  document.body.classList.toggle("over", !!s.over);
+  document.querySelectorAll("button").forEach(b => { b.disabled = !!s.over; });
+  buildViews(s.views || []);
+}
+let toastTimer;
+function toast(msg) { $("toast").textContent = msg; clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $("toast").textContent = ""; }, 4000); }
+async function poll() {
+  try { render(await (await fetch("/api/state", {cache: "no-store"})).json()); }
+  catch (e) { toast("Simulator not reachable."); }
+  setTimeout(poll, 250);
+}
+async function post(path, body) {
+  try {
+    const r = await (await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"},
+                                         body: JSON.stringify(body || {})})).json();
+    if (!r.ok) toast(r.error || "Rejected.");
+    return r;
+  } catch (e) { toast("Simulator not reachable."); }
+}
+const send = (action, amount) => post("/api/command", {action, amount});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-a]");
+  if (b) send(b.dataset.a, Number(b.dataset.n));
+});
+$("open").onclick = () => send("open", 0);
+$("close").onclick = () => send("close", 0);
+$("stop").onclick = () => post("/api/stop");
+let confirmTimer = null;
+$("done").onclick = () => {
+  const b = $("done");
+  if (!confirmTimer) {
+    b.classList.add("confirm"); b.textContent = "Click again to confirm DONE";
+    confirmTimer = setTimeout(() => { b.classList.remove("confirm"); b.textContent = "✓ DONE"; confirmTimer = null; }, 4000);
+    return;
+  }
+  clearTimeout(confirmTimer); confirmTimer = null;
+  b.classList.remove("confirm"); b.textContent = "✓ DONE";
+  post("/api/done");
+};
+document.addEventListener("keydown", (e) => {
+  if (state.over || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  const n = e.shiftKey ? 40 : 10, k = e.key.toLowerCase();
+  const map = {w: ["forward", n], s: ["back", n], a: ["left", n], d: ["right", n], r: ["up", n], f: ["down", n],
+               q: ["rotate_left", 15], e: ["rotate_right", 15], o: ["open", 0], c: ["close", 0]};
+  if (map[k]) { e.preventDefault(); send(...map[k]); }
+  else if (e.key === " ") { e.preventDefault(); post("/api/stop"); }
+});
+poll();
+</script>
+</body>
+</html>
